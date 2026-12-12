@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="manifest" href="manifest.json">
+<script>window.FB_CFG={apiKey:"AIzaSyCx6WfAOnPuskrUJaZlAxVLuGRj6HeCOoU",authDomain:"finansy-fd9f3.firebaseapp.com",projectId:"finansy-fd9f3",storageBucket:"finansy-fd9f3.firebasestorage.app",messagingSenderId:"1040569130830",appId:"1:1040569130830:web:dec48403e06acec62ec81f"};</script>
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -107,7 +108,7 @@ label.f{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
     <div class="mon"><button id="prev" aria-label="Предыдущий месяц">‹</button><span id="mname">Месяц</span><button id="next" aria-label="Следующий месяц">›</button></div>
   </div>
   <div id="head"></div>
-  <div class="st" id="st"></div>
+  <div class="st" id="st"></div><button id="login" hidden style="margin-top:8px;height:40px;padding:0 14px;border-radius:10px;border:0;background:#fff;color:#1240e0;font-weight:600">Войти для синхронизации</button>
 </div></header>
 <main class="wrap" id="main"></main>
 <button class="fab" id="fab" aria-label="Добавить">+</button>
@@ -140,7 +141,7 @@ const fmt=(n,c)=>(Math.round(n*100)/100).toLocaleString('ru-RU')+' '+c;
 const multi=o=>{const k=Object.keys(o).filter(c=>o[c]);return k.length?k.map(c=>fmt(o[c],c)).join(' + '):'0 '+(ls.get('fd-cur','сом'))};
 const add=(o,c,n)=>{o[c]=(o[c]||0)+n;return o};
 
-let S={ops:{},plans:{}},ready=false,store=null;
+let S={ops:{},plans:{}},ready=false,store=null,remote=null,acct=null;
 const now=new Date();
 let Y=now.getFullYear(),M=now.getMonth(),tab=ls.get('fd-tab','money'),pf='all',q='',rc=null;
 const ym=()=>Y+'-'+pad(M+1);
@@ -148,7 +149,8 @@ const ym=()=>Y+'-'+pad(M+1);
 /* ---------- данные ---------- */
 function useLocal(msg){
   const d=ls.get('fd-data',{ops:{},plans:{}});S=d;ready=true;
-  store={set(c,k,o){S[c][k]=o;ls.set('fd-data',S)},del(c,k){delete S[c][k];ls.set('fd-data',S)}};
+  const q=(c,k,op)=>{const p=ls.get('fd-pend',[]);p.push({c,k,op});ls.set('fd-pend',p)};
+  store={set(c,k,o){S[c][k]=o;ls.set('fd-data',S);remote?remote.set(c,k,o):q(c,k,'set')},del(c,k){delete S[c][k];ls.set('fd-data',S);remote?remote.del(c,k):q(c,k,'del')}};
   status(msg);render();
 }
 function status(t){$('#st').textContent=t}
@@ -256,6 +258,7 @@ function rep(){
   ${MS.map((n,i)=>`<div class="mrow" title="${MN[i]}: +${fmt(mi[i],rc)} / −${fmt(mo[i],rc)}"><span>${n}</span><div class="bb"><i class="a" style="width:${mi[i]/mx*100}%"></i><i class="b" style="width:${mo[i]/mx*100}%"></i></div></div>`).join('')}</div></div>`;
   const ce=Object.entries(cats).sort((a,b)=>b[1]-a[1]),cm=Math.max(1,...ce.map(e=>e[1]));
   h+=`<h2>Куда уходит больше всего</h2>`+(ce.length?`<div class="zone">${ce.map(([c,v])=>`<div class="bar"><div class="l"><span>${esc(c)}</span><b>${esc(fmt(v,rc))} · ${Math.round(v/to*100)}%</b></div><div class="t"><i style="width:${v/cm*100}%;background:${col(c)}"></i></div></div>`).join('')}</div>`:`<div class="zone empty">За ${Y} год расходов пока нет</div>`);
+  h+=`<h2>Синхронизация</h2><div class="zone">${acct?`<p style="margin:0">Вход выполнен: <b>${esc(acct)}</b></p><p class="note">Записи одинаковые на телефоне и компьютере. Без интернета всё сохраняется и отправится, когда связь появится.</p><div class="btns"><button class="b2" data-acc="out">Выйти</button></div>`:`<p style="margin:0">Войди, чтобы телефон и компьютер показывали одни и те же записи.</p><div class="btns"><button class="b1" data-acc="in">Войти</button></div>`}</div>`;
   h+=`<h2>Резервная копия</h2><div class="zone"><p class="note" style="margin-top:0">Все записи хранятся только в этом телефоне. Раз в неделю сохраняй копию в «Файлы» или в Заметки, чтобы ничего не потерять.</p>
   <div class="btns"><button class="b1" data-bk="file">Сохранить файл</button><button class="b2" data-bk="copy">Скопировать текстом</button></div>
   <div class="btns"><label class="b2" style="flex:1 1 120px;height:50px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:600;cursor:pointer">Восстановить из файла<input type="file" id="bkf" accept=".json,application/json,text/plain" hidden></label><button class="b2" data-bk="paste">Вставить текст</button></div>
@@ -375,7 +378,8 @@ function unpay(p){
 
 /* ---------- события ---------- */
 $('#main').addEventListener('click',e=>{
-  const t=e.target.closest('[data-op],[data-plan],[data-pay],[data-pf],[data-rc],[data-bk]');if(!t)return;
+  const t=e.target.closest('[data-op],[data-plan],[data-pay],[data-pf],[data-rc],[data-bk],[data-acc]');if(!t)return;
+  if(t.dataset.acc)return FD.onAcc&&FD.onAcc(t.dataset.acc);
   if(t.dataset.bk)return backup(t.dataset.bk);
   if(t.dataset.op)opForm(S.ops[t.dataset.op]);
   else if(t.dataset.pay)pay(S.plans[t.dataset.pay]);
@@ -394,8 +398,53 @@ render();
 
 /* ---------- офлайн ---------- */
 useLocal('Работает без интернета · записи хранятся в телефоне');
+window.FD={get S(){return S},sheet,card,close,status,
+  setRemote(r,email){remote=r;acct=email;if(r){const p=ls.get('fd-pend',[]);ls.set('fd-pend',[]);p.forEach(x=>x.op==='set'?S[x.c][x.k]&&r.set(x.c,x.k,S[x.c][x.k]):r.del(x.c,x.k))}render()},
+  apply(c,m){S[c]=m;ls.set('fd-data',S);if(sheet.classList.contains('on'))head();else render()},
+  reset(){S={ops:{},plans:{}};ls.set('fd-data',S);ls.set('fd-pend',[]);render()}};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
+</script>
+<script type="module">
+const CFG=window.FB_CFG;
+const FD=window.FD,$=s=>document.querySelector(s);
+const BASE='https://www.gstatic.com/firebasejs/11.0.2/';
+const ERR={'auth/invalid-credential':'Неверная почта или пароль','auth/wrong-password':'Неверный пароль','auth/user-not-found':'Такого аккаунта нет — нажми «Создать аккаунт»','auth/email-already-in-use':'Аккаунт с этой почтой уже есть — нажми «Войти»','auth/weak-password':'Пароль минимум 6 символов','auth/invalid-email':'Проверь почту','auth/network-request-failed':'Нет интернета — войти можно, когда связь появится','auth/too-many-requests':'Слишком много попыток, подожди пару минут'};
+if(CFG){try{
+  const [{initializeApp},A,F]=await Promise.all([import(BASE+'firebase-app.js'),import(BASE+'firebase-auth.js'),import(BASE+'firebase-firestore.js')]);
+  const app=initializeApp(CFG),auth=A.getAuth(app);
+  const db=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})});
+  let unsub=[];
+  const login=()=>{const {card,sheet,close}=FD;
+    card.innerHTML=`<h2>Синхронизация</h2><p class="note" style="margin-top:0">Один аккаунт на телефоне и компьютере — записи будут одинаковые. Входить нужно один раз на каждом устройстве.</p>
+    <label class="f" for="le">Почта</label><input class="in" id="le" type="email" autocomplete="username" value="${localStorage.getItem('fd-email')||''}">
+    <label class="f" for="lp">Пароль (минимум 6 символов)</label><input class="in" id="lp" type="password" autocomplete="current-password">
+    <div class="btns"><button class="b1" id="li">Войти</button><button class="b2" id="lc">Создать аккаунт</button></div>
+    <div class="btns"><button class="b2" id="lr">Забыла пароль</button><button class="b2" id="lx">Не сейчас</button></div><p class="note" id="lm"></p>`;
+    sheet.classList.add('on');
+    const m=t=>card.querySelector('#lm').textContent=t,e=()=>card.querySelector('#le').value.trim(),p=()=>card.querySelector('#lp').value;
+    const go=f=>{m('Подожди…');localStorage.setItem('fd-email',e());f(auth,e(),p()).then(close,x=>m(ERR[x.code]||x.message))};
+    card.querySelector('#li').onclick=()=>go(A.signInWithEmailAndPassword);
+    card.querySelector('#lc').onclick=()=>go(A.createUserWithEmailAndPassword);
+    card.querySelector('#lr').onclick=()=>{if(!e())return m('Сначала впиши почту');A.sendPasswordResetEmail(auth,e()).then(()=>m('Письмо для нового пароля отправлено на почту'),x=>m(ERR[x.code]||x.message))};
+    card.querySelector('#lx').onclick=close;};
+  FD.onAcc=a=>a==='in'?login():A.signOut(auth).then(()=>FD.reset());
+  $('#login').onclick=login;
+  A.onAuthStateChanged(auth,u=>{
+    unsub.forEach(f=>f());unsub=[];
+    if(!u){FD.setRemote(null,null);$('#login').hidden=false;FD.status('Записи пока только на этом устройстве');return}
+    $('#login').hidden=true;
+    const base=c=>F.collection(db,'users',u.uid,c);
+    const r={set:(c,k,o)=>F.setDoc(F.doc(base(c),k),o).catch(x=>FD.status('Не сохранилось: '+x.message)),del:(c,k)=>F.deleteDoc(F.doc(base(c),k)).catch(()=>{})};
+    const mk='fd-mig-'+u.uid;
+    if(!localStorage.getItem(mk)){const S=FD.S;['ops','plans'].forEach(c=>Object.values(S[c]).forEach(o=>r.set(c,o.id,o)));localStorage.setItem(mk,'1');localStorage.setItem('fd-pend','[]')}
+    FD.setRemote(r,u.email);
+    ['ops','plans'].forEach(c=>unsub.push(F.onSnapshot(base(c),{includeMetadataChanges:true},sn=>{
+      const m={};sn.docs.forEach(d=>m[d.id]={...d.data(),id:d.id});FD.apply(c,m);
+      FD.status(sn.metadata.fromCache?'Нет интернета · всё сохраняется и отправится позже':sn.metadata.hasPendingWrites?'Отправляю…':'Синхронизировано · телефон и компьютер одинаковые');
+    },x=>FD.status('Ошибка связи: '+x.message))));
+  });
+}catch(e){FD.status('Нет интернета · записи сохраняются в телефоне, синхронизация позже')}}
 </script>
 </body>
 </html>
